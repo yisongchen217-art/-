@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WTT Montpellier Hospitality Sales Dashboard</title>
+<style>
+  :root{
+    --bg:#f7f7f5; --card:#ffffff; --text:#171717; --muted:#666;
+    --border:#deded8; --accent:#111827; --accent2:#d1d5db; --soft:#ececec;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Arial,Helvetica,sans-serif;background:var(--bg);color:var(--text)}
+  .wrap{max-width:1180px;margin:0 auto;padding:24px}
+  h1{font-size:28px;margin:0 0 6px}
+  .sub{color:var(--muted);margin-bottom:20px}
+  .toolbar{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
+  select,button,input[type="number"]{font:inherit;border:1px solid var(--border);border-radius:10px;background:#fff;padding:10px 12px}
+  button{cursor:pointer}
+  .metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:22px}
+  .metric{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:14px}
+  .metric .label{font-size:13px;color:var(--muted);margin-bottom:6px}
+  .metric .value{font-size:24px;font-weight:700}
+  .panel{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:16px;margin-bottom:18px}
+  .panel h2{font-size:18px;margin:0 0 12px}
+  #chart{width:100%;height:auto;display:block}
+  .controls{display:grid;gap:12px}
+  .row{border-top:1px solid var(--border);padding-top:12px}
+  .row:first-child{border-top:none;padding-top:0}
+  .row-top{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
+  .session{font-weight:700}
+  .row-info{font-size:14px}
+  .muted{color:var(--muted)}
+  .adjust{display:grid;grid-template-columns:1fr 120px;gap:12px;align-items:center}
+  input[type="range"]{width:100%}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{padding:10px 8px;border-bottom:1px solid var(--border);text-align:right}
+  th:first-child,td:first-child{text-align:left}
+  .scroll{overflow:auto}
+  .note{font-size:12px;color:var(--muted);margin-top:8px}
+  .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--muted);margin-bottom:8px}
+  .legend span::before{content:"";display:inline-block;width:18px;height:3px;background:var(--accent);margin-right:6px;vertical-align:middle}
+  .legend .max::before{background:transparent;border-top:2px dashed #9ca3af;height:0}
+  @media(max-width:800px){
+    .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+  }
+  @media(max-width:560px){
+    .metrics{grid-template-columns:1fr}
+    .adjust{grid-template-columns:1fr}
+    .wrap{padding:14px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>WTT Montpellier Hospitality Sales Dashboard</h1>
+  <div class="sub">S7–S12 · Drag or type Total Revenue to update sales percentage and the curve in real time.</div>
+
+  <div class="toolbar">
+    <label>Product:
+      <select id="productSelect">
+        <option value="premium">Champions Experience Premium</option>
+        <option value="standard">Champions Experience</option>
+      </select>
+    </label>
+    <button id="resetBtn">Reset current product</button>
+  </div>
+
+  <div class="metrics" id="metrics"></div>
+
+  <div class="panel">
+    <h2>Sales Performance Curve</h2>
+    <div class="legend"><span>Current sales rate</span><span class="max">100% potential</span></div>
+    <svg id="chart" viewBox="0 0 900 360" role="img" aria-label="Sales percentage by session"></svg>
+  </div>
+
+  <div class="panel">
+    <h2>Adjust Total Revenue</h2>
+    <div class="controls" id="controls"></div>
+    <div class="note">Formula: Sales % = Total Revenue ÷ Max Revenue Possible × 100%</div>
+  </div>
+
+  <div class="panel">
+    <h2>Session Data</h2>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Session</th>
+            <th>Total Revenue (€)</th>
+            <th>Net Capacity</th>
+            <th>Max Price (€)</th>
+            <th>Max Revenue Possible (€)</th>
+            <th>%</th>
+          </tr>
+        </thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+const initial = {
+  premium: {
+    name: "Champions Experience Premium",
+    capacity: 40,
+    rows: [
+      {s:"S7", revenue:570,  maxPrice:190, max:7600},
+      {s:"S8", revenue:2240, maxPrice:280, max:11200},
+      {s:"S9", revenue:3000, maxPrice:300, max:12000},
+      {s:"S10",revenue:4900, maxPrice:350, max:14000},
+      {s:"S11",revenue:450,  maxPrice:450, max:18000},
+      {s:"S12",revenue:520,  maxPrice:520, max:20800}
+    ]
+  },
+  standard: {
+    name: "Champions Experience",
+    capacity: 87,
+    rows: [
+      {s:"S7", revenue:1320, maxPrice:110, max:9570},
+      {s:"S8", revenue:4320, maxPrice:180, max:15660},
+      {s:"S9", revenue:400,  maxPrice:200, max:17400},
+      {s:"S10",revenue:0,    maxPrice:240, max:20880},
+      {s:"S11",revenue:0,    maxPrice:290, max:25230},
+      {s:"S12",revenue:0,    maxPrice:340, max:29580}
+    ]
+  }
+};
+
+const state = JSON.parse(JSON.stringify(initial));
+const productSelect = document.getElementById("productSelect");
+const metrics = document.getElementById("metrics");
+const controls = document.getElementById("controls");
+const tableBody = document.getElementById("tableBody");
+const chart = document.getElementById("chart");
+
+const euro = n => "€" + Math.round(n).toLocaleString("en-US");
+const pct = r => r.max ? (r.revenue / r.max) * 100 : 0;
+const current = () => state[productSelect.value];
+
+function renderMetrics(){
+  const d = current();
+  const revenue = d.rows.reduce((a,b)=>a+b.revenue,0);
+  const max = d.rows.reduce((a,b)=>a+b.max,0);
+  const remaining = max - revenue;
+  const overall = max ? revenue/max*100 : 0;
+  metrics.innerHTML = `
+    <div class="metric"><div class="label">Current Revenue</div><div class="value">${euro(revenue)}</div></div>
+    <div class="metric"><div class="label">Max Revenue Possible</div><div class="value">${euro(max)}</div></div>
+    <div class="metric"><div class="label">Overall Sales Rate</div><div class="value">${overall.toFixed(1)}%</div></div>
+    <div class="metric"><div class="label">Revenue Remaining</div><div class="value">${euro(remaining)}</div></div>`;
+}
+
+function renderControls(){
+  const d = current();
+  controls.innerHTML = "";
+  d.rows.forEach((r,i)=>{
+    const el = document.createElement("div");
+    el.className = "row";
+    el.innerHTML = `
+      <div class="row-top">
+        <div><span class="session">${r.s}</span> <span class="muted">Max ${euro(r.max)}</span></div>
+        <div class="row-info"><strong id="rv-${i}">${euro(r.revenue)}</strong> · <strong id="pc-${i}">${pct(r).toFixed(1)}%</strong></div>
+      </div>
+      <div class="adjust">
+        <input id="slider-${i}" type="range" min="0" max="${r.max}" step="10" value="${r.revenue}">
+        <input id="num-${i}" type="number" min="0" max="${r.max}" step="10" value="${r.revenue}">
+      </div>`;
+    controls.appendChild(el);
+
+    const slider = el.querySelector(`#slider-${i}`);
+    const num = el.querySelector(`#num-${i}`);
+    function update(v){
+      let val = Number(v);
+      if (!Number.isFinite(val)) val = 0;
+      val = Math.max(0, Math.min(r.max, val));
+      r.revenue = val;
+      slider.value = val;
+      num.value = val;
+      el.querySelector(`#rv-${i}`).textContent = euro(val);
+      el.querySelector(`#pc-${i}`).textContent = pct(r).toFixed(1) + "%";
+      renderMetrics();
+      renderTable();
+      renderChart();
+    }
+    slider.addEventListener("input", e=>update(e.target.value));
+    num.addEventListener("input", e=>update(e.target.value));
+  });
+}
+
+function renderTable(){
+  const d = current();
+  tableBody.innerHTML = d.rows.map(r=>`
+    <tr>
+      <td>${r.s}</td>
+      <td>${euro(r.revenue)}</td>
+      <td>${d.capacity}</td>
+      <td>${euro(r.maxPrice)}</td>
+      <td>${euro(r.max)}</td>
+      <td><strong>${pct(r).toFixed(1)}%</strong></td>
+    </tr>`).join("");
+}
+
+function renderChart(){
+  const rows = current().rows;
+  const W=900,H=360,L=58,R=28,T=28,B=50;
+  const innerW=W-L-R, innerH=H-T-B;
+  const x=i=>L+i*innerW/(rows.length-1);
+  const y=v=>T+innerH-(v/100)*innerH;
+  let out = "";
+
+  [0,25,50,75,100].forEach(v=>{
+    out += `<line x1="${L}" y1="${y(v)}" x2="${W-R}" y2="${y(v)}" stroke="#deded8" stroke-width="1"/>`;
+    out += `<text x="${L-10}" y="${y(v)+4}" text-anchor="end" fill="#666" font-size="12">${v}%</text>`;
+  });
+
+  out += `<line x1="${L}" y1="${y(100)}" x2="${W-R}" y2="${y(100)}" stroke="#9ca3af" stroke-width="2" stroke-dasharray="6 6"/>`;
+
+  rows.forEach((r,i)=>{
+    out += `<text x="${x(i)}" y="${H-18}" text-anchor="middle" fill="#666" font-size="12">${r.s}</text>`;
+  });
+
+  const points = rows.map((r,i)=>`${x(i)},${y(pct(r))}`).join(" ");
+  out += `<polyline points="${points}" fill="none" stroke="#111827" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
+
+  rows.forEach((r,i)=>{
+    const p = pct(r);
+    const cy = y(p);
+    out += `<circle cx="${x(i)}" cy="${cy}" r="5.5" fill="#111827"/>`;
+    out += `<text x="${x(i)}" y="${Math.max(16,cy-12)}" text-anchor="middle" fill="#171717" font-size="12" font-weight="700">${p.toFixed(1)}%</text>`;
+    out += `<text x="${x(i)}" y="${Math.min(H-34,cy+20)}" text-anchor="middle" fill="#666" font-size="11">${euro(r.revenue)}</text>`;
+  });
+
+  chart.innerHTML = out;
+}
+
+function renderAll(){
+  renderMetrics();
+  renderControls();
+  renderTable();
+  renderChart();
+}
+
+productSelect.addEventListener("change", renderAll);
+document.getElementById("resetBtn").addEventListener("click", ()=>{
+  state[productSelect.value] = JSON.parse(JSON.stringify(initial[productSelect.value]));
+  renderAll();
+});
+
+renderAll();
+</script>
+</body>
+</html>
